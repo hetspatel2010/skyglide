@@ -1,6 +1,7 @@
 const { spawn } = require("node:child_process");
 const { win32: path } = require("node:path");
 const { cleanName, focusData } = require("./map");
+const { winNativeBridge } = require("../win-native-bridge");
 
 // Windows PowerShell ships with the .NET Framework UI Automation client. Keep
 // it out of Electron's UI thread: a single provider call can block indefinitely.
@@ -361,7 +362,41 @@ function createAdapter(
   start = process.platform === "win32" && spawn,
   { timeout = 1850 } = {},
 ) {
+  const useNative = () => start === spawn && winNativeBridge.available();
+
+  async function runNative(method, options) {
+    const { window, control, signal, check } = options ?? {};
+    const reading = method === "snapshot";
+    const press = method === "press";
+    const failure = reading ? null : false;
+    if (signal?.aborted) return failure;
+    if (reading) {
+      const reply = await winNativeBridge.snapshot(process.pid, signal);
+      return reply ? snapshotData(reply) : null;
+    }
+    const expected = item(control);
+    if (!token(window) || !expected || (press && expected.role !== "button"))
+      return false;
+    const x = Math.floor(expected.x + expected.width / 2);
+    const y = Math.floor(expected.y + expected.height / 2);
+    const reply = await winNativeBridge.probe(
+      process.pid,
+      window,
+      x,
+      y,
+      press,
+      signal,
+    );
+    if (!reply || signal?.aborted || !sameTarget(reply, window, expected))
+      return false;
+    if (!press) return true;
+    if (check && (await check()) === false) return false;
+    if (signal?.aborted) return false;
+    return winNativeBridge.invoke(signal);
+  }
+
   function run(method, options) {
+    if (useNative()) return runNative(method, options);
     const { window, control, signal, check } = options ?? {};
     const reading = method === "snapshot",
       press = method === "press";
@@ -476,6 +511,7 @@ function createKeys(
   start = process.platform === "win32" && spawn,
   idle = 600_000,
 ) {
+  const useNative = () => start === spawn && winNativeBridge.available();
   let helper,
     count = 0,
     // How often it left without a single answer, such as where PowerShell isn't
@@ -558,11 +594,22 @@ function createKeys(
       );
     });
   }
-  const warm = () => void ask({});
+  const warm = () => {
+    if (useNative()) return void winNativeBridge.warm();
+    void ask({});
+  };
   return {
     // Until it's ready, the answer is unknown. Waiting would only hold up the
     // request, and by then the picture is too old for the answer.
     async focus({ signal } = {}) {
+      if (useNative()) {
+        if (winNativeBridge.ready) {
+          const focus = await winNativeBridge.focus(process.pid, signal);
+          return focus ? focusData(focus, token) : null;
+        }
+        if (!signal?.aborted) winNativeBridge.warm();
+        return null;
+      }
       if (helper?.ready) return ask({ self: process.pid }, signal);
       if (!helper && !signal?.aborted) warm();
       return null;

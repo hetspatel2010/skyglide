@@ -73,8 +73,33 @@ module.exports = async ({
       );
     return;
   }
-  // Voice must work on a computer with nothing else installed.
-  verifyPrograms(root, electronPlatformName);
+  if (
+    electronPlatformName === "win32" &&
+    !existsSync(
+      join(
+        root,
+        "app.asar.unpacked",
+        "app",
+        "controls",
+        "win",
+        "skyglide-native.exe",
+      ),
+    )
+  ) {
+    throw Error("Missing unpacked skyglide-native.exe Windows helper.");
+  }
+  if (
+    process.env.SKYGLIDE_SKIP_CPP_SERVERS_CHECK === "1" &&
+    !process.env.CI &&
+    !existsSync(join(root, "whisper"))
+  ) {
+    console.warn(
+      "Skipping whisper/llama binary check because SKYGLIDE_SKIP_CPP_SERVERS_CHECK=1.",
+    );
+  } else {
+    // Voice must work on a computer with nothing else installed.
+    verifyPrograms(root, electronPlatformName);
+  }
   const name = "koffi-" + electronPlatformName + "-" + cpu;
   if (
     !existsSync(

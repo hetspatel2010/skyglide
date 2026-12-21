@@ -1,0 +1,68 @@
+name: Build and Release SkyGlide (Windows x64)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    name: Windows x64 Installer & Portable
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Verify lockfile integrity
+        run: node scripts/check-lockfile.js
+      - name: Install dependencies cleanly
+        run: npm ci --ignore-scripts
+      - name: Audit dependencies and signatures
+        env:
+          npm_config_cache: ${{ runner.temp }}/npm-audit
+          npm_config_maxsockets: "1"
+        run: npm run audit:deps
+      - name: Compile SkyGlide native Windows x64 helper
+        shell: pwsh
+        run: |
+          $csc = "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          $wpf = "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\WPF"
+          & $csc /nologo /platform:x64 /optimize+ /out:"app\controls\win\skyglide-native.exe" /win32manifest:"app\controls\win\skyglide-native.exe.manifest" /r:"System.Web.Extensions.dll" /r:"System.Drawing.dll" /r:"$wpf\WindowsBase.dll" /r:"$wpf\UIAutomationTypes.dll" /r:"$wpf\UIAutomationClient.dll" "app\controls\win\skyglide-native.cs"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run formatter and unit test suite
+        run: npm run check
+      - name: Run Electron Windows desktop smoke checks
+        run: npm run smoke
+      - name: Build local Whisper & llama.cpp servers
+        run: npm run servers
+      - name: Build Windows Installer (.exe) and Portable (.exe)
+        run: npx electron-builder --win nsis portable --x64 --publish never
+      - name: Upload Windows binaries as workflow artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: skyglide-win-x64
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            dist/SkyGlide-Setup-*-x64.exe
+            dist/SkyGlide-Portable-*-x64.exe
+      - name: Publish GitHub Release on version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $files = Get-ChildItem "dist\SkyGlide-Setup-*-x64.exe", "dist\SkyGlide-Portable-*-x64.exe" | ForEach-Object { $_.FullName }
+          if (-not $files) { throw "No compiled SkyGlide .exe artifacts found in dist/" }
+          gh release create $tag $files --title "SkyGlide $tag" --generate-notes

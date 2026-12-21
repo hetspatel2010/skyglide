@@ -36,7 +36,11 @@ const measure = document.createElement("canvas").getContext("2d");
 function wantedWidth() {
   if (!$("sheet").hidden || !$("settings").hidden) return 352;
   if (mode === "idle" && (!hint || input.value))
-    return over || input.value ? 320 : 240;
+    return over || input.value
+      ? prefs?.configured && prefs?.model
+        ? 368
+        : 320
+      : 240;
   if (mode === "listening" && !said) return 190;
   const style = getComputedStyle(input);
   measure.font = style.font || style.fontSize + " sans-serif";
@@ -90,12 +94,27 @@ function refresh() {
   input.placeholder =
     !$("sheet").hidden && $("sheet").dataset.kind === "reply"
       ? tr("Ask a follow-up…")
-      : hint || tr("Ask Opensky…");
+      : hint || tr("Ask SkyGlide…");
   $("words").hidden = idle || (mode === "listening" && !said);
   $("words").textContent = said;
   $("rec").hidden = !recording;
   $("wave").hidden = mode !== "listening";
   $("gear").hidden = !idle || !!prefs?.wayland;
+  const showPill =
+    idle &&
+    !!prefs?.configured &&
+    !!prefs?.model &&
+    !prefs?.wayland &&
+    (over || typed) &&
+    $("settings").hidden;
+  const pill = $("modelPill");
+  if (pill) {
+    pill.hidden = !showPill;
+    if (showPill) {
+      pill.textContent = String(prefs.model).split("/").at(-1);
+      pill.title = modelName(prefs.model) + " — " + tr("Switch AI model");
+    }
+  }
   const open = !$("settings").hidden;
   $("gear").replaceChildren(draw(open ? "close" : "gear"));
   $("gear").title = tr(open ? "Close" : "Settings");
@@ -416,6 +435,7 @@ let starting;
 // request may replace that error.
 let startErrorTimer;
 async function beginVoice(automatic = false) {
+  if (mode === "paused") show("idle");
   if (starting === version) return;
   clearTimeout(startErrorTimer);
   if ($("sheet").dataset.kind === "offer") closeSheet();
@@ -466,6 +486,19 @@ function typeInstead(e) {
 }
 $("stop").onclick = () => sky.send("stop");
 $("carry").onclick = () => sky.send("next", "carry");
+$("words").onclick = () => {
+  if (mode !== "paused") return;
+  show("idle");
+  if (voice) {
+    reset();
+    sky.send("stop");
+  }
+  refresh();
+  input.focus();
+};
+if ($("modelPill"))
+  $("modelPill").onclick = () =>
+    openSettings(browsable.includes(prefs?.provider) ? "models" : "ai");
 document.onkeydown = (e) => {
   if (e.isComposing) return;
   if (e.key !== "Escape") return typeInstead(e);
@@ -487,7 +520,7 @@ function capture() {
       .getDisplayMedia({ video: { frameRate: 24 }, audio: false })
       .catch((cause) => {
         if (v !== displayVersion) throw Error("Cancelled");
-        throw Error("Opensky couldn’t see the screen.", { cause });
+        throw Error("SkyGlide couldn’t see the screen.", { cause });
       });
     if (v !== displayVersion) {
       s.getTracks().forEach((t) => t.stop());
@@ -538,7 +571,9 @@ async function media(kind, arg, fresh = false) {
   const { videoWidth: w, videoHeight: h } = video;
   const c = kind === "crop" ? document.createElement("canvas") : frameCanvas;
   const r = kind === "crop" ? arg : { x: 0, y: 0, w: 1000, h: 1000 };
-  const scale = kind === "crop" ? 1 : Math.min(1, 1440 / Math.max(w, h));
+  const deliberate = prefs?.speedMode === "deliberate" || prefs?.slow;
+  const maxDim = deliberate ? 1440 : 1280;
+  const scale = kind === "crop" ? 1 : Math.min(1, maxDim / Math.max(w, h));
   const width = Math.max(1, Math.round(((w * r.w) / 1000) * scale));
   const height = Math.max(1, Math.round(((h * r.h) / 1000) * scale));
   if (c.width !== width) c.width = width;
@@ -554,7 +589,9 @@ async function media(kind, arg, fresh = false) {
     c.width,
     c.height,
   );
-  return kind === "crop" ? c.toDataURL() : c.toDataURL("image/jpeg", 0.78);
+  return kind === "crop"
+    ? c.toDataURL()
+    : c.toDataURL("image/jpeg", deliberate ? 0.78 : 0.74);
 }
 function record(seconds) {
   const started = performance.now();

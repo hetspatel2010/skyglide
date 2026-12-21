@@ -39,12 +39,15 @@ const {
 } = require("./languages");
 const { LocalCommands, folders, programs, validate } = require("./commands");
 const { windowsApps, openWindowsApp } = require("./windows-apps");
+const { winNativeBridge } = require("./win-native-bridge");
 const Live = require("./realtime");
 const { Gemini } = require("./gemini");
 const LocalVision = require("./local-vision");
 const MiniCPM = require("./minicpm");
 const { Vercel, CustomGateway, gatewayModels } = require("./vercel");
 const { DeepSeek, deepseekModels } = require("./deepseek");
+const { Anthropic, anthropicModels } = require("./anthropic");
+const { Groq, groqModels } = require("./groq");
 const {
   ready,
   discover,
@@ -56,7 +59,7 @@ const {
 const { WhisperServer } = require("./whisper");
 const { Subscription, Server } = require("./codex");
 const { OpenRouter, OpenRouterText, catalog } = require("./openrouter");
-const { OpenAI, Google } = require("./openai");
+const { OpenAI, Google, openaiModels, googleModels } = require("./openai");
 const { TrustedRouter, trustedRouterModels } = require("./trustedrouter");
 const {
   takeProviderEnvironment,
@@ -306,7 +309,8 @@ const shared = () => {
   if (!display) throw Error("Can't verify the display selected in GNOME.");
   return display;
 };
-const apiKey = () => readKey(provider(), config, safeStorage, providerEnv);
+const apiKey = (id = provider()) =>
+  readKey(id, config, safeStorage, providerEnv);
 const guard = new Guard({
   access: platformAccess(),
   bounds: () => {
@@ -337,6 +341,7 @@ const guard = new Guard({
         locale,
         display: shared(),
         anchor: driver.gnome ? undefined : layout.anchor(),
+        edge: process.platform === "win32" ? "right" : undefined,
         globalKeys: !driver.gnome,
         listen: spoken ? listenForAnswer : undefined,
         onEnd: (why, question) => {
@@ -497,7 +502,7 @@ function tellNews() {
   if (quietOpen) return void (quietOpen = false);
   if (config.asksLess === false)
     return ui("offer", {
-      title: tr("Opensky asks less now"),
+      title: tr("SkyGlide asks less now"),
       text: tr(
         "It checks with you only when it matters, like before paying or deleting. You can go back to approving every step.",
       ),
@@ -509,13 +514,13 @@ function tellNews() {
     return ui("offer", {
       ...(updates.installs()
         ? {
-            title: tr("Opensky keeps itself up to date"),
+            title: tr("SkyGlide keeps itself up to date"),
             text: tr(
               "Once a day, it gets new versions from GitHub and installs them when you quit. GitHub sees your internet address, but nothing you say or do.",
             ),
           }
         : {
-            title: tr("Opensky checks for updates"),
+            title: tr("SkyGlide checks for updates"),
             text: tr(
               "Once a day, it asks GitHub if there’s a new version. GitHub sees your internet address, but nothing you say or do.",
             ),
@@ -530,12 +535,12 @@ function tellNews() {
   ui("offer", {
     ...(updates.ready
       ? {
-          title: tr("Opensky {version} is ready", { version }),
+          title: tr("SkyGlide {version} is ready", { version }),
           text: tr("It restarts in a few seconds and keeps your settings."),
           right: { label: tr("Restart"), act: "update:restart" },
         }
       : {
-          title: tr("Opensky {version} is available", { version }),
+          title: tr("SkyGlide {version} is available", { version }),
           text: tr("This copy can’t update itself. Download the new one."),
           right: { label: tr("View release"), act: "update:page" },
         }),
@@ -597,6 +602,8 @@ function settings() {
     languages: languageCatalog(),
     preferences: config.preferences || "",
     slow: !!config.slow,
+    aiCursor: config.aiCursor !== false,
+    speedMode: config.speedMode || (config.slow ? "deliberate" : "fast"),
     reviewMode: reviewMode(),
     shareControls: config.shareControls === true,
     // Only these desktops can name their buttons.
@@ -665,7 +672,7 @@ handle("startAtLogin", (enabled) => {
 handle("openLink", (address) => {
   const url = URL.parse(address);
   if (url?.protocol !== "https:" || url.username || url.password)
-    throw Error("Opensky only opens secure web addresses.");
+    throw Error("SkyGlide only opens secure web addresses.");
   return shell.openExternal(url.href);
 });
 handle("openSetup", (step) => setup.open(step));
@@ -725,7 +732,7 @@ handle("connector", async () => {
         {
           space: "There isn’t enough free space for the ChatGPT connector.",
           changed:
-            "The ChatGPT connector didn’t arrive intact, so Opensky threw it away. Try again.",
+            "The ChatGPT connector didn’t arrive intact, so SkyGlide threw it away. Try again.",
         }[error.kind] ||
           "The ChatGPT connector couldn’t be downloaded. Check your internet connection.",
       );
@@ -774,7 +781,23 @@ handle("connect", async (choice) => {
   const next = saveConfig(config, prefs, safeStorage, providerEnv);
   const secret = readKey(connection, next, safeStorage, providerEnv);
   if (slots[connection] && connection !== "custom" && (key || !same))
-    await checkKey(connection, model, secret).catch((error) => {
+    await checkKey(connection, model, secret).catch(async (error) => {
+      if (
+        error?.text === "This key can’t use that model. Choose another one." &&
+        ["google", "gemini", "openai", "api", "anthropic", "groq"].includes(
+          connection,
+        )
+      ) {
+        const probeList =
+          connection === "google" || connection === "gemini"
+            ? await googleModels(secret).catch(() => [])
+            : connection === "openai" || connection === "api"
+              ? await openaiModels(secret).catch(() => [])
+              : connection === "anthropic"
+                ? await anthropicModels(secret).catch(() => [])
+                : await groqModels(secret).catch(() => []);
+        if (probeList.length) return;
+      }
       throw error.text ? Error(tr(error.text, error.values)) : error;
     });
   // Speech stays here whenever Opensky brings its own speech server.
@@ -791,7 +814,7 @@ handle("connect", async (choice) => {
   // “Never ask” was a choice for the AI they had. Say that it ended.
   if (next.reviewMode !== before)
     end("notice", {
-      title: tr("Opensky asks again"),
+      title: tr("SkyGlide asks again"),
       text: tr(
         "You switched AI, so it checks with you before anything that matters.",
       ),
@@ -831,6 +854,18 @@ let routerList;
 handle("models", async () => {
   const id = provider();
   const list = {
+    google: async () =>
+      googleModels(readKey("google", config, safeStorage, providerEnv)),
+    gemini: async () =>
+      googleModels(readKey("gemini", config, safeStorage, providerEnv)),
+    openai: async () =>
+      openaiModels(readKey("openai", config, safeStorage, providerEnv)),
+    api: async () =>
+      openaiModels(readKey("api", config, safeStorage, providerEnv)),
+    anthropic: async () =>
+      anthropicModels(readKey("anthropic", config, safeStorage, providerEnv)),
+    groq: async () =>
+      groqModels(readKey("groq", config, safeStorage, providerEnv)),
     openrouter: async () => (routerList = await catalog()),
     trustedrouter: trustedRouterModels,
     vercel: gatewayModels,
@@ -900,7 +935,7 @@ handle("testAccess", async () => {
   if (driver.gnome) await testSharing();
   const frame = await media("frame");
   const image = nativeImage.createFromDataURL(frame);
-  if (image.isEmpty()) throw Error("Opensky couldn’t see the screen.");
+  if (image.isEmpty()) throw Error("SkyGlide couldn’t see the screen.");
   if (!busy && !voice) ui("release");
   const state = permissionState();
   if (config.voice !== false && !hearsDirectly() && !linux)
@@ -1104,6 +1139,7 @@ function watchEscape() {
 function clearOverlay() {
   clearTimeout(clearMarks);
   clearTimeout(pointerTimer);
+  clearTimeout(fadeTimer);
   if (overlay && !overlay.isDestroyed()) {
     overlay.hide();
     if (pointing) overlay.setContentProtection(false);
@@ -1143,19 +1179,20 @@ function stop(message = "") {
   live = null;
   // Ends GNOME's screen sharing. Only a new command or voice session opens it.
   driver.close?.();
+  winNativeBridge.armTakeover(false);
   // Release the OCR pool with the session; a new one is built on demand.
   closeLabelWorker();
   voice = busy = holding = false;
   visibility?.restore();
-  presence?.setToolTip("Opensky");
+  presence?.setToolTip("SkyGlide");
   globalShortcut.unregister("Escape");
   ui("reset");
   if (message) problem(message);
 }
 function listeningTip() {
   return liveModels[provider()] || provider() === "minicpm"
-    ? tr("Opensky · Sharing screen and microphone")
-    : tr("Opensky · Listening");
+    ? tr("SkyGlide · Sharing screen and microphone")
+    : tr("SkyGlide · Listening");
 }
 function finish(message, kind = "done") {
   if (guard.unverified || guard.unverifiedClick) {
@@ -1168,7 +1205,7 @@ function finish(message, kind = "done") {
   guard.reset(numbers.active);
   restPointer();
   visibility?.restore();
-  presence?.setToolTip(voice ? listeningTip() : "Opensky");
+  presence?.setToolTip(voice ? listeningTip() : "SkyGlide");
   disarm();
   busy = false;
   if (holding === "interrupted") holding = "clicked";
@@ -1187,17 +1224,35 @@ function finish(message, kind = "done") {
 // Only monitor physical input while a model is deciding what to do.
 const cursor = () =>
   compositor ? driver.cursor() : screen.getCursorScreenPoint();
-// On a Mac and on Windows, Opensky has its own pointer, so people can keep
+// On a Mac and on Windows, SkyGlide has its own pointer, so people can keep
 // using their mouse. On Linux it still drives the only one there is, and
 // moving that takes over.
-const ownPointer = !linux;
+const useOwnPointer = () => !linux && config.aiCursor !== false;
 const pointer = new Pointer({
   driver,
   cursor: () => screen.getCursorScreenPoint(),
   toScreen: (p) => (mac ? p : screen.dipToScreenPoint(p)),
 });
+function currentSpeedMode() {
+  return config.speedMode || (config.slow ? "deliberate" : "fast");
+}
+function speedTimings() {
+  return (
+    {
+      deliberate: { glide: 260, step: 250, open: 220, before: 15, after: 30 },
+      balanced: { glide: 120, step: 45, open: 140, before: 10, after: 16 },
+      fast: { glide: 55, step: 15, open: 70, before: 4, after: 6 },
+    }[currentSpeedMode()] || {
+      glide: 55,
+      step: 15,
+      open: 70,
+      before: 4,
+      after: 6,
+    }
+  );
+}
 const tookMouse = (from, to) =>
-  !ownPointer && movedDuringAction(config.pointerMode, from, to);
+  !useOwnPointer() && movedDuringAction(config.pointerMode, from, to);
 let monitor;
 function disarm() {
   clearInterval(monitor);
@@ -1224,7 +1279,7 @@ function arm() {
       if (id !== monitor) return;
       if (bar.isDestroyed()) return disarm();
       if (
-        (!ownPointer && moved(current)) ||
+        (!useOwnPointer() && moved(current)) ||
         driver.typing() ||
         bar.isFocused()
       ) {
@@ -1257,6 +1312,26 @@ const media = (kind, arg) =>
     : takeMedia(kind, arg);
 async function takeMedia(kind, arg) {
   if (driver.gnome && kind === "record") shared();
+  if (
+    kind === "frame" &&
+    process.platform === "win32" &&
+    !waylandOnly &&
+    winNativeBridge.available() &&
+    !app.getPath("userData").includes("opensky-test") &&
+    config.dxgiCapture !== false &&
+    process.env.SKYGLIDE_FORCE_RENDERER_CAPTURE !== "1"
+  ) {
+    const deliberate = currentSpeedMode() === "deliberate";
+    const nativeFrame = await winNativeBridge
+      .capture({
+        width: deliberate ? 1440 : 1280,
+        height: deliberate ? 900 : 720,
+        quality: deliberate ? 78 : 74,
+        force: true,
+      })
+      .catch(() => null);
+    if (nativeFrame?.ok && nativeFrame.dataUrl) return nativeFrame.dataUrl;
+  }
   if (compositor && kind !== "record") {
     let img = await capture();
     const { width, height } = img.getSize();
@@ -1298,33 +1373,48 @@ function mark(s) {
   overlay.webContents.send("mark", s);
   clearTimeout(clearMarks);
   clearTimeout(pointerTimer);
+  clearTimeout(fadeTimer);
   if (s.action !== "numbers") clearMarks = setTimeout(clearOverlay, 7000);
 }
-// Opensky's own pointer glides to where it's about to act. It's kept out of
-// screenshots, or the check that nothing changed there would see it.
+// SkyGlide's dedicated AI pointer glides to where it's about to act. It's
+// kept out of screenshots, or the check that nothing changed there sees it.
 let pointing = false,
   pointerTimer,
+  fadeTimer,
   unseen;
-async function showPointer({ x, y }) {
+async function showPointer({ x, y, label = "" }) {
   if (!overlay || overlay.isDestroyed()) return;
   clearTimeout(pointerTimer);
+  clearTimeout(fadeTimer);
   clearTimeout(clearMarks);
   if (!overlay.isVisible()) overlay.setBounds(shared().bounds);
   pointing = true;
   overlay.setContentProtection(true);
   overlay.showInactive();
   const slow = !!config.slow;
-  overlay.webContents.send("mark", { action: "pointer", x, y, slow });
-  await delay(slow ? 720 : 220);
+  overlay.webContents.send("mark", {
+    action: "pointer",
+    x,
+    y,
+    slow,
+    speedMode: currentSpeedMode(),
+    label,
+  });
+  await delay(speedTimings().glide);
 }
 function tapPointer() {
   if (pointing) overlay.webContents.send("mark", { action: "tap" });
 }
-// It stays between steps and leaves soon after the work ends.
+// It stays briefly between steps and fades cleanly when returning to idle.
 function restPointer() {
   if (!pointing) return;
   clearTimeout(pointerTimer);
-  pointerTimer = setTimeout(clearOverlay, 900);
+  clearTimeout(fadeTimer);
+  fadeTimer = setTimeout(() => {
+    if (overlay && !overlay.isDestroyed() && pointing)
+      overlay.webContents.send("mark", { action: "fade" });
+  }, 2100);
+  pointerTimer = setTimeout(clearOverlay, 2500);
 }
 async function openProgram(name) {
   if (folders.includes(name)) {
@@ -1370,6 +1460,8 @@ function doing({ action, text }) {
     });
   return tr(
     {
+      open_url: "Opening page",
+      focus_window: "Switching window",
       move: "Moving the mouse",
       click: "Clicking",
       double_click: "Clicking",
@@ -1377,8 +1469,26 @@ function doing({ action, text }) {
       type: "Typing",
       press: "Pressing keys",
       scroll: "Scrolling",
+      label: "Highlighting",
+      box: "Highlighting",
+      circle: "Highlighting",
+      line: "Highlighting",
+      arrow: "Highlighting",
+      toast: "Highlighting",
+      clear_overlay: "Clearing highlights",
       copy_region: "Taking a screenshot",
       record: "Recording",
+    }[action] || "Working",
+  );
+}
+function pointerLabel(action) {
+  return tr(
+    {
+      move: "Pointing",
+      click: "Clicking",
+      double_click: "Clicking",
+      right_click: "Clicking",
+      scroll: "Scrolling",
     }[action] || "Working",
   );
 }
@@ -1413,9 +1523,33 @@ function countInput() {
   }, 10);
   counting.unref?.();
 }
+const visualOnlyAction = (action) =>
+  [
+    "label",
+    "box",
+    "circle",
+    "line",
+    "arrow",
+    "toast",
+    "clear_overlay",
+  ].includes(action);
+let actingBatch = false;
+function armNativeTakeover(on) {
+  if (
+    process.platform === "win32" &&
+    typeof app.getPath === "function" &&
+    !app.getPath("userData").includes("opensky-test")
+  )
+    winNativeBridge.armTakeover(on);
+}
+function rearmNativeTakeover() {
+  if (!actingBatch) return;
+  const timer = setTimeout(() => actingBatch && armNativeTakeover(true), 25);
+  timer?.unref?.();
+}
 async function act(steps, localOnly = false) {
   validate(steps);
-  if (!steps.every((s) => ["label", "line", "box", "wait"].includes(s.action)))
+  if (!steps.every((s) => visualOnlyAction(s.action) || s.action === "wait"))
     acted = true;
   return runBatch(steps, localOnly);
 }
@@ -1425,10 +1559,21 @@ async function runBatch(steps, localOnly, resolveStep) {
   if (executing === epoch || reviewing())
     throw Error("Paused · Another action is pending.");
   const token = (executing = epoch);
+  const armNative =
+    !localOnly &&
+    steps.some(
+      (s) =>
+        !visualOnlyAction(s.action) &&
+        !["wait", "copy_region"].includes(s.action),
+    );
+  actingBatch = armNative;
+  if (armNative) armNativeTakeover(true);
   countInput();
   try {
     return await execute(steps, localOnly, resolveStep);
   } finally {
+    actingBatch = false;
+    armNativeTakeover(false);
     if (executing === token) executing = undefined;
   }
 }
@@ -1467,7 +1612,7 @@ async function execute(steps, localOnly, resolveStep) {
     // The question just closed. Its app may not have the keyboard back yet.
     if (reviewed && process.platform === "win32") await inFront(() => check());
     const current = await cursor();
-    if (reviewed && !ownPointer) last = current;
+    if (reviewed && !useOwnPointer()) last = current;
     if (token !== epoch) throw Error("Cancelled");
     if (tookMouse(last, current) || bar.isFocused() || driver.typing())
       throw Error("Paused · You took control");
@@ -1485,7 +1630,7 @@ async function execute(steps, localOnly, resolveStep) {
     const a = s.action;
     if (token !== epoch) throw Error("Cancelled");
     const pointerInput = a.includes("click") || a === "scroll";
-    if (!["label", "line", "box", "open", "record"].includes(a)) await check();
+    if (!visualOnlyAction(a) && !["open", "record"].includes(a)) await check();
     status(doing(s));
     // Approval may move the pointer. Preserve the original destination for
     // model clicks that omitted a position. Explicit built-in commands keep
@@ -1528,8 +1673,8 @@ async function execute(steps, localOnly, resolveStep) {
     };
     // It arrives while the target is checked, and before any question.
     const shown =
-      ownPointer && s.x != null && (a === "move" || pointerInput)
-        ? showPointer(s)
+      useOwnPointer() && s.x != null && (a === "move" || pointerInput)
+        ? showPointer({ ...s, label: pointerLabel(a) })
         : null;
     const before = localOnly
       ? {}
@@ -1580,8 +1725,35 @@ async function execute(steps, localOnly, resolveStep) {
       if (guard.unverified) break;
       continue;
     }
-    if (["label", "box", "line"].includes(a)) {
+    if (["label", "box", "circle", "line", "arrow", "toast"].includes(a)) {
       mark(s);
+      if (
+        !localOnly &&
+        useOwnPointer() &&
+        ["box", "circle", "arrow"].includes(a) &&
+        s.x != null
+      ) {
+        const cx = a === "arrow" ? s.x + (s.w || 0) : s.x + (s.w || 0) / 2;
+        const cy = a === "arrow" ? s.y + (s.h || 0) : s.y + (s.h || 0) / 2;
+        mark({
+          action: "pointer",
+          x: cx,
+          y: cy,
+          slow: !!config.slow,
+          speedMode: currentSpeedMode(),
+          label: tr("Pointing"),
+        });
+        pointing = true;
+        fadeTimer = setTimeout(() => {
+          if (overlay && !overlay.isDestroyed() && pointing)
+            overlay.webContents.send("mark", { action: "fade" });
+        }, 2100);
+        pointerTimer = setTimeout(clearOverlay, 2500);
+      }
+      continue;
+    }
+    if (a === "clear_overlay") {
+      clearOverlay();
       continue;
     }
     if (a === "copy_region") {
@@ -1606,7 +1778,7 @@ async function execute(steps, localOnly, resolveStep) {
       if (token !== epoch) return;
       const file = path.join(
         app.getPath("videos"),
-        "Opensky-" + Date.now() + ".webm",
+        "SkyGlide-" + Date.now() + ".webm",
       );
       await fs.promises.writeFile(file, Buffer.from(data));
       result = localOnly
@@ -1616,7 +1788,24 @@ async function execute(steps, localOnly, resolveStep) {
     }
     if (a === "open") {
       await openProgram(s.text);
-      if (!localOnly) await delay(220);
+      if (!localOnly) await delay(speedTimings().open);
+      await verify();
+      if (guard.unverified) break;
+      continue;
+    }
+    if (a === "open_url") {
+      await shell.openExternal(s.text);
+      if (!localOnly) await delay(speedTimings().open);
+      await verify();
+      if (guard.unverified) break;
+      continue;
+    }
+    if (a === "focus_window") {
+      if (process.platform === "win32" && winNativeBridge.available()) {
+        const focused = await winNativeBridge.focusWindow(s.text, signal);
+        if (!focused?.ok) throw Error("Could not find that window.");
+      }
+      if (!localOnly) await delay(speedTimings().open);
       await verify();
       if (guard.unverified) break;
       continue;
@@ -1636,7 +1825,7 @@ async function execute(steps, localOnly, resolveStep) {
           bounds.y +
           Math.min(bounds.height - 1, Math.round((s.y * bounds.height) / 1000)),
       };
-    if (ownPointer && (a === "move" || pointerInput)) {
+    if (useOwnPointer() && (a === "move" || pointerInput)) {
       // Without a place, it means where the person is pointing.
       const at = p || (await check());
       if (p) last = p;
@@ -1650,13 +1839,26 @@ async function execute(steps, localOnly, resolveStep) {
         return clicking(place);
       };
       if (p && pointerInput) {
-        await pointer.borrow(at, check, send);
+        const t = speedTimings();
+        pointer.beforeDelay = t.before;
+        pointer.afterDelay = t.after;
+        armNativeTakeover(false);
+        try {
+          await pointer.borrow(at, check, send);
+        } finally {
+          rearmNativeTakeover();
+        }
         arrived = true;
       } else {
         await pointer.free(check);
         // Hovering only works while the real pointer stays there.
-        if (pointerInput) await send(pointer.toScreen(at));
-        else await driver.move(pointer.toScreen(at));
+        armNativeTakeover(false);
+        try {
+          if (pointerInput) await send(pointer.toScreen(at));
+          else await driver.move(pointer.toScreen(at));
+        } finally {
+          rearmNativeTakeover();
+        }
       }
     } else if (p) {
       const start = last;
@@ -1664,7 +1866,7 @@ async function execute(steps, localOnly, resolveStep) {
       if (pointerInput && visibility.park(p)) await delay(35);
       for (let i = 1; i <= frames; i++) {
         // Compare before the pointer gets there. A link that lights up under it
-        // is Opensky's own doing.
+        // is SkyGlide's own doing.
         if (i === frames && a.includes("click") && !localOnly)
           await guard.recheck(before, s);
         await check();
@@ -1672,13 +1874,18 @@ async function execute(steps, localOnly, resolveStep) {
           x: Math.round(start.x + ((p.x - start.x) * i) / frames),
           y: Math.round(start.y + ((p.y - start.y) * i) / frames),
         };
-        await driver.move(compositor ? last : screen.dipToScreenPoint(last));
+        armNativeTakeover(false);
+        try {
+          await driver.move(compositor ? last : screen.dipToScreenPoint(last));
+        } finally {
+          rearmNativeTakeover();
+        }
         if (frames > 1) await delay(12);
       }
       if (a.includes("click")) await delay(15);
       if (a.includes("click")) await check();
     }
-    if (!ownPointer && pointerInput) {
+    if (!useOwnPointer() && pointerInput) {
       if (!p && visibility.park(last)) {
         await delay(35);
         await check();
@@ -1724,21 +1931,43 @@ async function execute(steps, localOnly, resolveStep) {
           await delay(250);
         },
       });
-    else if (a === "type" && process.platform === "win32")
-      await typeWindowsText(
-        s.text,
-        driver,
-        async () => {
-          await check();
-          await stays?.();
-        },
-        (ms) => {
-          if (!localOnly && token === epoch) live?.typingPause?.(ms);
-          return delay(ms);
-        },
-        target,
-      );
-    else if (a === "type") {
+    else if (a === "type" && process.platform === "win32") {
+      let pasted = false;
+      const canFastPaste =
+        currentSpeedMode() !== "deliberate" &&
+        s.text.length > 12 &&
+        !/[\r\n\t\x00-\x1f]/.test(s.text) &&
+        !app.getPath("userData").includes("opensky-test");
+      if (canFastPaste) {
+        const formats = clipboard.availableFormats();
+        if (!formats.some((f) => !f.startsWith("text/"))) {
+          const previousText = clipboard.readText();
+          try {
+            clipboard.writeText(s.text);
+            await checkKeys();
+            await driver.press("ctrl+v", signal);
+            await delay(18);
+            pasted = true;
+          } finally {
+            clipboard.writeText(previousText);
+          }
+        }
+      }
+      if (!pasted)
+        await typeWindowsText(
+          s.text,
+          driver,
+          async () => {
+            await check();
+            await stays?.();
+          },
+          (ms) => {
+            if (!localOnly && token === epoch) live?.typingPause?.(ms);
+            return delay(ms);
+          },
+          target,
+        );
+    } else if (a === "type") {
       for (const chunk of mac
         ? macText(s.text)
         : driver.gnome
@@ -1750,7 +1979,7 @@ async function execute(steps, localOnly, resolveStep) {
       }
     }
     if (a === "type") guard.wrote(s.text);
-    if (!localOnly) await delay(config.slow ? 250 : 55);
+    if (!localOnly) await delay(speedTimings().step);
     await verify();
     if (guard.unverified) break;
   }
@@ -1761,7 +1990,7 @@ let chosen = "";
 function configured() {
   return Boolean(config.provider || availableKey(config, providerEnv));
 }
-function connect() {
+function connect(forceVision = false) {
   if (waylandOnly) throw Error(tr(localOnlyMessage));
   if (!configured())
     throw Error(
@@ -1770,15 +1999,20 @@ function connect() {
       ),
     );
   clearTimeout(idleTimer);
-  if (live) return live;
-  const mode = provider();
-  const key = apiKey();
+  if (!forceVision && live) return live;
+  const rawMode = provider();
+  const mode = forceVision
+    ? { gemini: "google", api: "openai" }[rawMode] || rawMode
+    : rawMode;
+  const key = apiKey(mode) || apiKey(rawMode);
   if (slots[mode] && mode !== "custom" && !key)
     throw Error("Check your " + serviceName(mode) + " API key.");
   const Client = {
     chatgpt: Subscription,
     openai: OpenAI,
     google: Google,
+    anthropic: Anthropic,
+    groq: Groq,
     api: Live,
     gemini: Gemini,
     routerlive: Gemini,
@@ -1797,7 +2031,7 @@ function connect() {
   // bar stays, with Stop in reach.
   function prepare() {
     if (!reviewing() && visibility.park()) {
-      presence?.setToolTip(voice ? listeningTip() : tr("Opensky · Working"));
+      presence?.setToolTip(voice ? listeningTip() : tr("SkyGlide · Working"));
       settled = delay(55);
     }
   }
@@ -1886,6 +2120,8 @@ ipcMain.handle("settings", settings);
 const links = {
   openai: "https://platform.openai.com/api-keys",
   google: "https://aistudio.google.com/apikey",
+  anthropic: "https://console.anthropic.com/settings/keys",
+  groq: "https://console.groq.com/keys",
   openrouter: "https://openrouter.ai/settings/keys",
   vercel:
     "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys&title=AI+Gateway+API+Keys",
@@ -1958,7 +2194,7 @@ async function startListening(requested, automatic) {
   }
   if (!hearsDirectly() && !whisperLanguage(config.language))
     throw Error(
-      "Opensky can’t turn this language into text on this computer yet. Type instead, or choose another language.",
+      "SkyGlide can’t turn this language into text on this computer yet. Type instead, or choose another language.",
     );
   if (mac)
     await requestMicrophone(systemPreferences, null).catch((error) => {
@@ -2065,7 +2301,8 @@ function runWorkflow(input, voice, failed) {
       // The bar can retain focus on Windows when no other window is open.
       // Pure labels use the same validated path as a direct overlay command.
       // Even one non-label step requires takeover checks from the start.
-      if (steps.every((step) => step.action === "label")) return act(steps);
+      if (steps.every((step) => visualOnlyAction(step.action)))
+        return act(steps);
       return runBatch(steps, false, resolveStep);
     },
   }).catch((error) => {
@@ -2092,7 +2329,7 @@ async function waylandCommand(event, input) {
       else mark(step);
     } else {
       if (previous?.error) throw previous.error;
-      if (!previous) throw Error("Focus a window before opening Opensky.");
+      if (!previous) throw Error("Focus a window before opening SkyGlide.");
       await wayland.send(step, previous, guard.signal, () => {
         if (!bar.isFocused() || !previous)
           throw Error("Paused · The target changed. Ask again.");
@@ -2265,8 +2502,40 @@ async function run(input) {
       const request = client.ask(input);
       // Realtime starts its own epoch synchronously inside ask().
       const requestEpoch = epoch;
-      await request.catch((e) => {
-        if (requestEpoch === epoch) client.fail(e.message);
+      let fellBack = false;
+      const tryVisionFallback = async (reason) => {
+        if (fellBack || acted || requestEpoch !== epoch) return false;
+        const m = provider();
+        if (m !== "gemini" && m !== "api") return false;
+        if (/^(?:Cancelled|Paused\b)/i.test(String(reason || ""))) return false;
+        fellBack = true;
+        live?.close();
+        live = null;
+        end(
+          "note",
+          tr("Live connection unavailable — switched to Fast Vision."),
+        );
+        const fallback = connect(true);
+        const fallbackEpoch = epoch;
+        await fallback.ask(input).catch((fe) => {
+          if (fallbackEpoch === epoch) fallback.fail(fe.message);
+        });
+        return true;
+      };
+      const baseError = client.error;
+      client.error = (message) => {
+        if (!fellBack && !acted && requestEpoch === epoch) {
+          tryVisionFallback(message).then((handled) => {
+            if (!handled && requestEpoch === epoch) baseError(message);
+          });
+          return;
+        }
+        baseError(message);
+      };
+      await request.catch(async (e) => {
+        if (requestEpoch !== epoch) return;
+        if (await tryVisionFallback(e?.message)) return;
+        client.fail(e.message);
       });
     }
   } catch (e) {
@@ -2282,6 +2551,13 @@ function windowFor(file, options) {
     show: false,
     alwaysOnTop: true,
     skipTaskbar: true,
+    title: "SkyGlide",
+    icon: path.join(
+      __dirname,
+      process.platform === "win32"
+        ? "../assets/brand/skyglide.ico"
+        : "../assets/icon.png",
+    ),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       sandbox: true,
@@ -2307,8 +2583,11 @@ function cleanup() {
   clearTimeout(idleTimer);
   clearTimeout(escapeTimer);
   clearTimeout(clearMarks);
+  clearTimeout(pointerTimer);
+  clearTimeout(fadeTimer);
   updates.close();
   driver.close?.();
+  winNativeBridge.dispose();
   closeLabelWorker();
   live?.close();
   live = null;
@@ -2332,6 +2611,14 @@ if (relaunch) {
   app.quit();
 else
   app.whenReady().then(() => {
+    if (
+      ["opensky", "skyglide"].includes(
+        path.basename(app.getPath("userData")).toLowerCase(),
+      )
+    ) {
+      app.setName("SkyGlide");
+      app.setPath("userData", path.join(app.getPath("appData"), "SkyGlide"));
+    }
     startedAtLogin = login.launchedAtLogin();
     locale = language(app.getPreferredSystemLanguages()[0] || app.getLocale());
     configPath = path.join(app.getPath("userData"), "preferences.json");
@@ -2439,6 +2726,27 @@ else
         refreshSettings();
         presence.refresh();
       });
+    if (
+      process.platform === "win32" &&
+      !waylandOnly &&
+      winNativeBridge.available() &&
+      !app.getPath("userData").includes("opensky-test")
+    ) {
+      winNativeBridge.onTakeover(() => {
+        if (!actingBatch || executing === undefined) return;
+        live?.interrupt();
+        cancel();
+        finish(tr("Paused. You took over."), "paused");
+      });
+      winNativeBridge.onDoubleEsc(() => {
+        if (busy || voice || executing !== undefined || reviewing())
+          stop(tr("Emergency stop activated."));
+      });
+      setTimeout(() => {
+        winNativeBridge.enableHooks();
+        winNativeBridge.warm();
+      }, 250).unref?.();
+    }
     presence = new Presence({ state: presenceState, choose, open: show, tr });
     applyPresence();
     if (!waylandOnly) updates.schedule(config.automaticUpdates);

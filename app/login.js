@@ -139,7 +139,7 @@ class Login {
       const entry = this.entry();
       if (enabled && entry?.foreign)
         throw Error(
-          "An autostart entry Opensky did not create is in the way. Move or remove " +
+          "An autostart entry SkyGlide did not create is in the way. Move or remove " +
             this.file +
             " to use this setting.",
         );
@@ -174,8 +174,8 @@ class Login {
     if (this.enabled() !== enabled)
       throw Error(
         enabled
-          ? "Opensky could not enable start at login."
-          : "Opensky could not disable start at login.",
+          ? "SkyGlide could not enable start at login."
+          : "SkyGlide could not disable start at login.",
       );
   }
 }

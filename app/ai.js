@@ -54,6 +54,62 @@ const services = [
         name: "Gemini 4 Neon",
         detail: "Your voice stays on this computer.",
       },
+      {
+        connection: "google",
+        id: "gemini-4-hydrogen",
+        name: "Gemini 4 Hydrogen",
+        detail: terra,
+      },
+      {
+        connection: "google",
+        id: "gemini-3.8-flash",
+        name: "Gemini 3.8 Flash",
+        detail: "Google’s quick model.",
+      },
+    ],
+  },
+  {
+    name: "Anthropic",
+    key: /^sk-ant-/,
+    keyPage: "anthropic",
+    models: [
+      {
+        connection: "anthropic",
+        id: "claude-sonnet-5-5",
+        name: "Claude Sonnet 5.5",
+        detail: terra,
+      },
+      {
+        connection: "anthropic",
+        id: "claude-opus-5-5",
+        name: "Claude Opus 5.5",
+        detail: "Better at long tasks. Costs more.",
+      },
+      {
+        connection: "anthropic",
+        id: "claude-haiku-5-5",
+        name: "Claude Haiku 5.5",
+        detail: "Anthropic’s small, quick model.",
+      },
+    ],
+  },
+  {
+    name: "Groq",
+    key: /^gsk_/,
+    keyPage: "groq",
+    models: [
+      {
+        connection: "groq",
+        id: "qwen/qwen3.8-27b",
+        name: "Qwen 3.8 27B",
+        detail: terra,
+      },
+      {
+        connection: "groq",
+        id: "openai/gpt-oss-120b",
+        name: "GPT-OSS 120B",
+        detail: "Better at long tasks. Costs more.",
+      },
     ],
   },
   {
@@ -140,7 +196,18 @@ const services = [
   },
 ];
 // Services whose whole catalogue can be browsed one level down.
-const browsable = ["openrouter", "vercel", "deepseek", "trustedrouter"];
+const browsable = [
+  "openai",
+  "api",
+  "google",
+  "gemini",
+  "anthropic",
+  "groq",
+  "openrouter",
+  "vercel",
+  "deepseek",
+  "trustedrouter",
+];
 const chatModels = [
   {
     id: "gpt-6.1-terra",

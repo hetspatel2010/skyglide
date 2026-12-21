@@ -1,10 +1,10 @@
 {
-  "name": "opensky",
-  "productName": "Opensky",
-  "version": "0.9.3",
+  "name": "skyglide",
+  "productName": "SkyGlide",
+  "version": "1.1.0",
   "private": true,
-  "description": "Control your desktop by voice or text",
-  "author": "Saad Kamal and Opensky contributors",
+  "description": "AI desktop agent for Windows - fast multi-API control with a dedicated AI cursor",
+  "author": "Saad Kamal, Opensky and SkyGlide contributors",
   "main": "app/main.js",
   "scripts": {
     "start": "node scripts/start.js",
@@ -36,7 +36,7 @@
     "costs": "node scripts/costs.js"
   },
   "build": {
-    "appId": "app.opensky.desktop",
+    "appId": "com.skyglide.desktop",
     "files": [
       "app/**",
       "assets/**",
@@ -120,9 +120,14 @@
         "vk_swiftshader.dll",
         "vulkan-1.dll"
       ],
+      "icon": "assets/brand/skyglide.ico",
+      "asarUnpack": [
+        "app/controls/win/skyglide-native.exe",
+        "app/controls/win/skyglide-native.exe.manifest"
+      ],
       "target": [
-        "zip",
-        "nsis"
+        "nsis",
+        "portable"
       ],
       "files": [
         "app/**",
@@ -156,7 +161,7 @@
         "assets/icon.png"
       ]
     },
-    "artifactName": "Opensky-${version}-${os}-${arch}.${ext}",
+    "artifactName": "SkyGlide-${version}-${os}-${arch}.${ext}",
     "extraResources": [
       "LICENSE"
     ],
@@ -165,10 +170,18 @@
       "nsis": "1.2.1"
     },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
       "perMachine": false,
       "packElevateHelper": false,
-      "artifactName": "Opensky-${version}-win-${arch}-Setup.exe"
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "SkyGlide",
+      "uninstallDisplayName": "SkyGlide",
+      "artifactName": "SkyGlide-Setup-v${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "SkyGlide-Portable-v${version}-${arch}.${ext}"
     }
   },
   "devDependencies": {

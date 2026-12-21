@@ -272,16 +272,32 @@ class Gemini {
       this.streaming = true;
       this.startVideo();
     }
+    this.vadCount = (this.vadCount || 0) + 1;
+    const loud = isLoud(data);
+    this.loud = loud ? (this.loud || 0) + 1 : 0;
+    // Barge-in for sustained human speech (>= 4 consecutive loud blocks).
+    if (this.turn && !this.turn.preparing && this.loud >= 4) this.barge();
+    if (loud) {
+      this.vadHangover = 18;
+      if (this.vadRing?.length) {
+        for (const prev of this.vadRing) {
+          if (this.ws.bufferedAmount <= 1024 * 1024)
+            this.send(this.wire.audio(prev.toString("base64")));
+        }
+        this.vadRing.length = 0;
+      }
+    } else if (this.vadHangover > 0) {
+      this.vadHangover--;
+    } else if (this.vadCount > 15) {
+      this.vadRing ??= [];
+      if (this.vadRing.length >= 2) this.vadRing.shift();
+      this.vadRing.push(data);
+      return;
+    }
     // Bound the backlog on a slow uplink. Acting on seconds-old input is unsafe.
     if (this.ws.bufferedAmount > 1024 * 1024)
       return this.fail("Gemini Live upload stalled. Check your connection.");
     this.send(this.wire.audio(data.toString("base64")));
-    // OpenRouter can deliver speech_stopped without a speech_started event.
-    // Cancel a running batch locally while the provider detects the new turn.
-    if (!this.direct && this.turn) {
-      this.loud = isLoud(data) ? this.loud + 1 : 0;
-      if (this.loud >= 4) this.barge();
-    }
   }
   begin() {
     this.turn?.controller.abort();

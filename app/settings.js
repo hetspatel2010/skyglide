@@ -177,10 +177,10 @@ const pages = {
       ),
       prefs.platform !== "linux" &&
         row(
-          tr("Show Opensky in"),
+          tr("Show SkyGlide in"),
           "",
           segments(
-            tr("Show Opensky in"),
+            tr("Show SkyGlide in"),
             [
               ["bar", tr(places[0])],
               ["dock", tr(places[1])],
@@ -301,7 +301,18 @@ const pages = {
                   })),
                   prefs.model,
                   attempt(async (id) => {
-                    await connect(prefs.provider, id);
+                    let targetProvider = prefs.provider;
+                    if (
+                      prefs.provider === "google" ||
+                      prefs.provider === "gemini"
+                    )
+                      targetProvider = /live/i.test(id) ? "gemini" : "google";
+                    else if (
+                      prefs.provider === "openai" ||
+                      prefs.provider === "api"
+                    )
+                      targetProvider = /realtime/i.test(id) ? "api" : "openai";
+                    await connect(targetProvider, id);
                     go("ai");
                   }),
                 )
@@ -347,7 +358,7 @@ const pages = {
       section("language", tr("Language"), languageName(prefs.language)),
       prefs.voice &&
         toggles(
-          tr("Start listening when Opensky opens"),
+          tr("Start listening when SkyGlide opens"),
           prefs.hears === "ai" &&
             tr(
               "Your voice and screen go to {service} until you stop. This can cost money.",
@@ -429,7 +440,7 @@ const pages = {
           {
             value: "never",
             title: tr("Never"),
-            detail: tr("Opensky acts without checking with you."),
+            detail: tr("SkyGlide acts without checking with you."),
           },
         ],
         prefs.reviewMode,
@@ -469,13 +480,13 @@ const pages = {
       return [
         tip(
           tr(
-            "Your desktop doesn’t let apps set this. Add a shortcut in its keyboard settings that opens Opensky.",
+            "Your desktop doesn’t let apps set this. Add a shortcut in its keyboard settings that opens SkyGlide.",
           ),
         ),
       ];
     return [
       caps(prefs.shortcutKeys),
-      tip(tr("Opens and hides Opensky from any app.")),
+      tip(tr("Opens and hides SkyGlide from any app.")),
       two(btn("sec", tr("Change"), () => recordShortcut())),
     ];
   },
@@ -489,7 +500,7 @@ const pages = {
       section(
         "instructions",
         tr("Instructions"),
-        tr("How Opensky should work with you"),
+        tr("How SkyGlide should work with you"),
       ),
       // Elsewhere Opensky has its own pointer, so there is nothing to pause.
       prefs.platform === "linux" &&
@@ -507,11 +518,25 @@ const pages = {
             attempt((mode) => set("pointerMode", mode)),
           ),
         ),
+      row(
+        tr("Speed"),
+        tr("Cursor and action pace"),
+        segments(
+          tr("Speed"),
+          [
+            ["fast", tr("Fast")],
+            ["balanced", tr("Balanced")],
+            ["deliberate", tr("Deliberate")],
+          ],
+          prefs.speedMode || (prefs.slow ? "deliberate" : "fast"),
+          attempt((mode) => set("speedMode", mode)),
+        ),
+      ),
       toggles(
-        tr("Slower mouse"),
-        tr("So you can follow along"),
-        prefs.slow,
-        attempt((on) => set("slow", on)),
+        tr("Use dedicated SkyGlide AI cursor"),
+        tr("Keep your PC cursor free while SkyGlide works"),
+        prefs.aiCursor !== false,
+        attempt((on) => set("aiCursor", on)),
       ),
       prefs.controlNames &&
         prefs.provider !== "minicpm" &&
@@ -581,7 +606,7 @@ const pages = {
   },
   updates() {
     return [
-      row("Opensky " + prefs.version, prefs.updateProgress, ""),
+      row("SkyGlide " + prefs.version, prefs.updateProgress, ""),
       prefs.packaged &&
         toggles(
           tr(prefs.updatesItself ? "Update automatically" : "Check every day"),

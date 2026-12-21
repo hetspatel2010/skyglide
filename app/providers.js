@@ -22,6 +22,8 @@ const names = {
   openai: "OpenAI",
   google: "Google",
   api: "OpenAI",
+  anthropic: "Anthropic",
+  groq: "Groq",
   vercel: "Vercel AI Gateway",
   deepseek: "DeepSeek",
   custom: "OpenAI-compatible API",
@@ -35,6 +37,8 @@ const slots = {
   openai: "secret",
   google: "geminiSecret",
   api: "secret",
+  anthropic: "anthropicSecret",
+  groq: "groqSecret",
   vercel: "gatewaySecret",
   deepseek: "deepseekSecret",
   custom: "customSecret",
@@ -47,6 +51,8 @@ const variables = {
   openai: "OPENAI_API_KEY",
   google: "GEMINI_API_KEY",
   api: "OPENAI_API_KEY",
+  anthropic: "ANTHROPIC_API_KEY",
+  groq: "GROQ_API_KEY",
   vercel: "AI_GATEWAY_API_KEY",
   deepseek: "DEEPSEEK_API_KEY",
   custom: "OPENSKY_CUSTOM_API_KEY",
@@ -78,6 +84,8 @@ const defaults = {
   openai: "gpt-6.1-terra",
   google: "gemini-4-neon",
   api: "gpt-realtime-2.1",
+  anthropic: "claude-sonnet-5-5",
+  groq: "qwen/qwen3.8-27b",
   vercel: "openai/gpt-6.1-terra",
   deepseek: "deepseek-flash",
   custom: "",
@@ -99,6 +107,8 @@ function availableKey(config, env = process.env) {
     "api",
     "openrouter",
     "vercel",
+    "anthropic",
+    "groq",
     "deepseek",
     "trustedrouter",
   ].find((id) => env[variables[id]] || config[slots[id]]);
@@ -221,6 +231,18 @@ function saveConfig(config, prefs, storage, env = process.env) {
     if (key) {
       if (activeVariable(id, next, env))
         throw Error("The environment key is active.");
+      if (id !== "anthropic" && id !== "custom" && key.startsWith("sk-ant-"))
+        throw Error("Choose Anthropic for this key.");
+      if (id !== "groq" && id !== "custom" && key.startsWith("gsk_"))
+        throw Error("Choose Groq for this key.");
+      if (
+        ["anthropic", "groq"].includes(id) &&
+        (key.startsWith("sk-or-") ||
+          /^vck[_-]/.test(key) ||
+          /^(?:AIza|AQ\.)/.test(key) ||
+          key.startsWith("sk-proj-"))
+      )
+        throw Error("Use an " + names[id] + " API key.");
       if (
         id !== "trustedrouter" &&
         id !== "custom" &&

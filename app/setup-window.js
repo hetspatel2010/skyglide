@@ -94,7 +94,13 @@ class Setup {
       fullscreenable: false,
       hasShadow: mac,
       show: false,
-      title: "Opensky",
+      title: "SkyGlide",
+      icon: path.join(
+        __dirname,
+        process.platform === "win32"
+          ? "../assets/brand/skyglide.ico"
+          : "../assets/icon.png",
+      ),
       webPreferences: {
         preload: path.join(__dirname, "setup-preload.js"),
         sandbox: true,

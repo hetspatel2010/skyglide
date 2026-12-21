@@ -12,11 +12,14 @@ const bare = (text) =>
 const refusals = ["no", "cancel", "stop", "dont", "no thanks", "dont do it"];
 
 // “Allow” counts only as the whole sentence. Saying no is easier on purpose.
-function spokenAnswer(text, { yes, no }) {
+function spokenAnswer(text, { yes, no, extraYes = [], extraNo = [] }) {
   const said = bare(text);
   if (!said) return null;
-  if ([bare(no), ...refusals].includes(said)) return false;
-  return said === bare(yes) || said === "allow" ? true : null;
+  if ([bare(no), ...refusals, ...extraNo.map(bare)].includes(said))
+    return false;
+  if (said === bare(yes) || said === "allow") return true;
+  if (extraYes.length && extraYes.map(bare).includes(said)) return true;
+  return null;
 }
 
 class Answer {

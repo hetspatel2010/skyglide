@@ -117,6 +117,27 @@ function pictureOf(step, frame, item) {
   return { picture };
 }
 
+function placeReview({ workArea, anchor, width: boxWidth = width, edge } = {}) {
+  const { x, y } = workArea;
+  const top = anchor?.top ?? y + 7;
+  if (edge === "right")
+    return {
+      x: Math.round(Math.max(x, x + workArea.width - boxWidth - 16)),
+      y: Math.round(Math.max(y + 12, top)),
+    };
+  // Drop down from the bar, so the question looks like part of it.
+  const center = anchor?.center ?? x + workArea.width / 2;
+  return {
+    x: Math.round(
+      Math.max(
+        x,
+        Math.min(center - boxWidth / 2, x + workArea.width - boxWidth),
+      ),
+    ),
+    y: Math.round(top),
+  };
+}
+
 function approve(
   proposal,
   tr,
@@ -124,6 +145,7 @@ function approve(
     locale = "en",
     display,
     anchor,
+    edge,
     globalKeys = true,
     listen,
     onClick,
@@ -143,10 +165,8 @@ function approve(
   const { picture, marker } = pictureOf(step, frame, proposal.item);
   return new Promise((resolve) => {
     const { workArea } = display || screen.getPrimaryDisplay();
-    const { x, y, height } = workArea;
-    // Drop down from the bar, so the question looks like part of it.
-    const center = anchor?.center ?? x + workArea.width / 2;
-    const top = anchor?.top ?? y + 7;
+    const { y, height } = workArea;
+    const { x: boxX, y: top } = placeReview({ workArea, anchor, width, edge });
     const panel = new BrowserWindow({
       focusable: false,
       frame: false,
@@ -158,10 +178,8 @@ function approve(
       alwaysOnTop: true,
       width,
       height: 200,
-      x: Math.round(
-        Math.max(x, Math.min(center - width / 2, x + workArea.width - width)),
-      ),
-      y: Math.round(top),
+      x: boxX,
+      y: top,
       webPreferences: {
         sandbox: true,
         contextIsolation: true,
@@ -217,7 +235,18 @@ function approve(
       // and paying, deleting and running commands can’t be allowed this way.
       if (listen)
         voice = listen({
-          words: { yes: words.yes, no: words.no },
+          words: {
+            yes: words.yes,
+            no: words.no,
+            ...(edge === "right"
+              ? {
+                  extraYes: words.spoken
+                    ? ["yes", "send it", "go ahead", "confirm", "do it"]
+                    : [],
+                  extraNo: ["wait"],
+                }
+              : {}),
+          },
           answer: (yes) => {
             if (pending !== panel) return;
             if (!yes) finish(false, "no");
@@ -279,6 +308,7 @@ function approve(
 }
 module.exports = {
   approve,
+  placeReview,
   patchMatches,
   reviewing: () => !!pending,
   reviewCount: () => counter,

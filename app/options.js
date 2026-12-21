@@ -9,6 +9,8 @@ const options = {
   autoListen: flag,
   localVoice: flag,
   slow: flag,
+  aiCursor: flag,
+  speedMode: (value) => ["deliberate", "balanced", "fast"].includes(value),
   shareControls: flag,
   automaticUpdates: flag,
   reviewMode: (value) => ["matters", "all", "never"].includes(value),
@@ -25,6 +27,8 @@ function setOption(config, name, value) {
   if (!Object.hasOwn(options, name) || !options[name](value))
     throw Error("That setting couldn’t be changed.");
   const next = { ...config, [name]: value };
+  if (name === "speedMode") next.slow = value === "deliberate";
+  if (name === "slow") next.speedMode = value ? "deliberate" : "balanced";
   // This is their own choice now, so an update leaves it alone.
   if (name === "reviewMode") next.asksLess = true;
   return next;

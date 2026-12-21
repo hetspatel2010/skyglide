@@ -61,6 +61,37 @@
   width: 9px;
 }
 /* Always in the Tab order, but it takes no room until it’s needed. */
+#modelPill {
+  background: var(--color-fill);
+  border: 0;
+  border-radius: var(--radius-pill);
+  color: var(--color-text-2);
+  cursor: pointer;
+  flex: none;
+  font-size: var(--size-caption);
+  margin-left: -9px;
+  max-width: 96px;
+  opacity: 0;
+  overflow: hidden;
+  padding: 0;
+  text-overflow: ellipsis;
+  transition:
+    margin var(--motion-quick) var(--ease-out),
+    opacity var(--motion-quick),
+    max-width var(--motion-quick) var(--ease-out);
+  white-space: nowrap;
+  width: 0;
+}
+.wide #modelPill:not([hidden]) {
+  margin-left: 0;
+  opacity: 1;
+  padding: var(--space-1) var(--space-2);
+  width: auto;
+}
+#modelPill:hover {
+  background: var(--color-fill-hover);
+  color: var(--color-text);
+}
 #gear {
   margin-left: -9px;
   opacity: 0;

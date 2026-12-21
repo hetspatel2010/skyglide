@@ -1,6 +1,10 @@
 node_modules/
 dist/
+build/
 vendor/
+__pycache__/
+.venv/
+.cache/
 .DS_Store
 .env
 .env.*
@@ -12,5 +16,12 @@ vendor/
 *.cer
 *.provisionprofile
 *.key
+*.dpapi
+*.sqlite
 coverage/
 preferences.json
+settings.json
+credentials.json
+captures/
+logs/
+temp/

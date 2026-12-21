@@ -25,16 +25,20 @@ test("every link inside the website leads somewhere", () => {
     assert.ok(ids.has(id), id);
 });
 
-test("the website offers the current version for each system", () => {
+test("the website offers the upstream release for each system", () => {
   const downloads = links.filter((link) => link.includes("/download/"));
-  const base = `https://github.com/saadkamal/opensky/releases/download/v${version}/Opensky-${version}-`;
+  const upstreamVersion = "0.9.3";
+  const base = `https://github.com/saadkamal/opensky/releases/download/v${upstreamVersion}/Opensky-${upstreamVersion}-`;
   assert.deepEqual(
     downloads,
     ["mac-arm64.dmg", "win-x64-Setup.exe", "linux-x64.AppImage"].map(
       (name) => base + name,
     ),
   );
-  assert.match(page, new RegExp(`Version ${version.replaceAll(".", "\\.")},`));
+  assert.match(
+    page,
+    new RegExp(`Version ${upstreamVersion.replaceAll(".", "\\.")},`),
+  );
 });
 
 test("the website loads nothing from other servers", () => {

@@ -1,6 +1,7 @@
 const { WhisperGateway } = require("./vercel");
 const { events } = require("./chat-stream");
 const { tool } = require("./commands");
+const { validModel } = require("./providers");
 
 // OpenAI's current models only call tools through the Responses API. The rest
 // of a request is the same as for the other services, so translate both ways.
@@ -109,4 +110,95 @@ class Google extends WhisperGateway {
     return { reasoning_effort: "low" };
   }
 }
-module.exports = { OpenAI, Google, input, readResponse };
+const curatedOpenAI = [
+  "gpt-6.1-terra",
+  "gpt-6.2-sol",
+  "gpt-6.3-astra",
+  "gpt-realtime-2.1",
+  "gpt-realtime-2.1-mini",
+];
+async function openaiModels(key, request = fetch) {
+  if (!key) return [];
+  const res = await request("https://api.openai.com/v1/models", {
+    headers: { Authorization: "Bearer " + key },
+    signal: AbortSignal.timeout(8000),
+    redirect: "error",
+  });
+  if (!res.ok) throw Error("OpenAI model list unavailable.");
+  const { data } = await res.json();
+  const seen = new Set();
+  const models = [];
+  for (const m of data || []) {
+    const id = m?.id;
+    if (!id || !validModel("openai", id)) continue;
+    if (
+      !/^(?:gpt-|o[1-9]|chatgpt)/i.test(id) ||
+      /embed|whisper|tts|dall-e|moderation|transcribe|search|audio-preview|instruct/i.test(
+        id,
+      )
+    )
+      continue;
+    seen.add(id);
+    models.push({ id });
+  }
+  for (const id of curatedOpenAI) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      models.push({ id });
+    }
+  }
+  return models.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+const curatedGoogle = [
+  { id: "gemini-4-live", live: true },
+  { id: "gemini-4-hydrogen", live: false },
+  { id: "gemini-4-neon", live: false },
+  { id: "gemini-4-carbon", live: false },
+  { id: "gemini-3.8-live", live: true },
+  { id: "gemini-3.8-flash", live: false },
+];
+async function googleModels(key, request = fetch) {
+  if (!key) return [];
+  const res = await request(
+    "https://generativelanguage.googleapis.com/v1beta/models",
+    {
+      headers: { "x-goog-api-key": key },
+      signal: AbortSignal.timeout(8000),
+      redirect: "error",
+    },
+  );
+  if (!res.ok) throw Error("Google model list unavailable.");
+  const { models: list } = await res.json();
+  const seen = new Set();
+  const out = [];
+  for (const m of list || []) {
+    const id = String(m?.name || "").replace(/^models\//, "");
+    if (!id || !validModel("google", id)) continue;
+    if (/embed|aqa|imagen|veo|tts|bison|gecko|1\.0|1\.5/i.test(id)) continue;
+    const methods = Array.isArray(m?.supportedGenerationMethods)
+      ? m.supportedGenerationMethods
+      : [];
+    const live = methods.includes("bidiGenerateContent");
+    if (!live && !methods.includes("generateContent") && methods.length)
+      continue;
+    seen.add(id);
+    out.push({ id, live });
+  }
+  for (const p of curatedGoogle) {
+    if (!seen.has(p.id)) {
+      seen.add(p.id);
+      out.push(p);
+    }
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+module.exports = {
+  OpenAI,
+  Google,
+  input,
+  readResponse,
+  openaiModels,
+  googleModels,
+};

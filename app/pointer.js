@@ -5,8 +5,22 @@
 const { setTimeout: wait } = require("node:timers/promises");
 
 class Pointer {
-  constructor({ driver, cursor, toScreen = (p) => p, delay = wait }) {
-    Object.assign(this, { driver, cursor, toScreen, delay });
+  constructor({
+    driver,
+    cursor,
+    toScreen = (p) => p,
+    delay = wait,
+    beforeDelay = 15,
+    afterDelay = 30,
+  }) {
+    Object.assign(this, {
+      driver,
+      cursor,
+      toScreen,
+      delay,
+      beforeDelay,
+      afterDelay,
+    });
   }
   // Never click in the middle of somebody's drag.
   async free(check) {
@@ -27,7 +41,7 @@ class Pointer {
       // Windows can keep it there, whatever the hand does.
       this.driver.pin?.(place);
       // Apps need a moment to notice what is under the pointer.
-      await this.delay(15);
+      if (this.beforeDelay > 0) await this.delay(this.beforeDelay);
       await check();
       // A hand on the mouse may have moved it meanwhile. Moving again is safe.
       // The click itself says where it belongs.
@@ -35,7 +49,7 @@ class Pointer {
       if (now.x !== target.x || now.y !== target.y)
         await this.driver.move(place);
       await act(place);
-      await this.delay(30);
+      if (this.afterDelay > 0) await this.delay(this.afterDelay);
     } finally {
       this.driver.unpin?.();
       const now = this.cursor();

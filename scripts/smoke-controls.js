@@ -4,7 +4,12 @@ const { BrowserWindow, ipcMain, nativeImage, screen } = require("electron");
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
 const { setTimeout: wait } = require("node:timers/promises");
-const { approve, patchMatches, reviewing } = require("../app/controls/review");
+const {
+  approve,
+  placeReview,
+  patchMatches,
+  reviewing,
+} = require("../app/controls/review");
 const { translate } = require("../app/i18n");
 const { portalDisplay } = require("../app/gnome");
 
@@ -85,6 +90,16 @@ module.exports = async function checkControls(bar) {
         assert(
           Math.abs(panel.getBounds().x - (area.x + area.width / 2 - 176)) <= 1,
         );
+        const docked = placeReview({
+          workArea: area,
+          anchor: { top: area.y + 56, center: area.x + area.width / 2 },
+          edge: "right",
+        });
+        assert.equal(
+          docked.x,
+          Math.round(Math.max(area.x, area.x + area.width - 352 - 16)),
+        );
+        assert.equal(docked.y, Math.round(area.y + 56));
         assert.equal(
           await panel.webContents.executeJavaScript(
             'document.documentElement.lang === "zh-Hans" && document.getElementById("title").textContent.startsWith("点按")',

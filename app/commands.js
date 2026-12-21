@@ -125,7 +125,7 @@ function normalizeShortcut(value) {
 // Workflows also accept these prefixes but their values are case-sensitive.
 function withoutCommandPrefix(input) {
   return input
-    .replace(/^(?:hey,?\s+)?open\s*sky,?\s+/i, "")
+    .replace(/^(?:hey,?\s+)?(?:open\s*sky|sky\s*glide),?\s+/i, "")
     .replace(/^(?:please,?\s+)?(?:can|could)\s+you\s+/i, "")
     .replace(/^please,?\s+/i, "");
 }
@@ -256,6 +256,8 @@ class LocalCommands {
 }
 const actions = [
   "open",
+  "open_url",
+  "focus_window",
   "move",
   "click",
   "double_click",
@@ -265,7 +267,11 @@ const actions = [
   "type",
   "label",
   "box",
+  "circle",
   "line",
+  "arrow",
+  "toast",
+  "clear_overlay",
   "copy_region",
   "record",
   "wait",
@@ -312,7 +318,7 @@ const tool = {
               type: "string",
               enum: effects,
               description:
-                "What this step itself causes. pay: buys, books or orders. delete: removes anything. send: sends, posts, publishes or shares. move: moves or renames files. run: runs a command. agree: accepts terms, installs or grants access. Otherwise none. Opensky asks the person first.",
+                "What this step itself causes. pay: buys, books or orders. delete: removes anything. send: sends, posts, publishes or shares. move: moves or renames files. run: runs a command. agree: accepts terms, installs or grants access. Otherwise none. SkyGlide asks the person first.",
             },
           },
         },
@@ -320,14 +326,53 @@ const tool = {
     },
   },
 };
+function safeUrl(raw) {
+  if (typeof raw !== "string") return "";
+  let text = raw.trim();
+  if (!text || text.length > 2000) return "";
+  if (!/^https?:\/\//i.test(text)) {
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(text)) return "";
+    text = "https://" + text;
+  }
+  try {
+    const parsed = new URL(text);
+    if (
+      !["http:", "https:"].includes(parsed.protocol) ||
+      parsed.username ||
+      parsed.password
+    )
+      return "";
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+
 function validate(steps) {
   if (!Array.isArray(steps) || !steps.length || steps.length > maxSteps)
     throw Error(`Expected 1–${maxSteps} actions`);
+  const aliases = {
+    launch_app: "open",
+    draw_box: "box",
+    draw_circle: "circle",
+    draw_arrow: "arrow",
+    show_label: "label",
+    show_toast: "toast",
+  };
   for (const s of steps) {
+    if (s && Object.hasOwn(aliases, s.action)) s.action = aliases[s.action];
     if (!s || !actions.includes(s.action)) throw Error("Unsupported action");
     const { action: a, x, y, w, h } = s;
     if (
-      ["open", "type", "press", "label"].includes(a) &&
+      [
+        "open",
+        "open_url",
+        "focus_window",
+        "type",
+        "press",
+        "label",
+        "toast",
+      ].includes(a) &&
       (typeof s.text !== "string" || !s.text || s.text.length > 5000)
     )
       throw Error("Invalid text");
@@ -335,6 +380,17 @@ function validate(steps) {
       const name = appName(s.text);
       if (!appNames.includes(name)) throw Error("Unsupported app");
       s.text = name;
+    }
+    if (a === "open_url") {
+      const normalized = safeUrl(s.text);
+      if (!normalized) throw Error("Unsupported address");
+      s.text = normalized;
+    }
+    if (a === "focus_window") {
+      const q = s.text.trim();
+      if (!q || q.length > 120 || /[\x00-\x1f]/.test(q))
+        throw Error("Invalid window");
+      s.text = q;
     }
     if (a === "press") {
       s.text = normalizeShortcut(s.text);
@@ -348,7 +404,15 @@ function validate(steps) {
     )
       throw Error("Record 1–15 seconds");
     if (
-      ["move", "label", "line", "box", "copy_region"].includes(a) ||
+      [
+        "move",
+        "label",
+        "line",
+        "box",
+        "circle",
+        "arrow",
+        "copy_region",
+      ].includes(a) ||
       x != null ||
       y != null
     ) {
@@ -356,8 +420,16 @@ function validate(steps) {
         throw Error("Invalid position");
     }
     if (
-      ["box", "line", "copy_region"].includes(a) &&
+      ["box", "circle", "line", "copy_region"].includes(a) &&
       (![w, h].every((n) => Number.isFinite(n) && n > 0) ||
+        x + w > 1000 ||
+        y + h > 1000)
+    )
+      throw Error("Invalid region");
+    if (
+      a === "arrow" &&
+      (![w, h].every((n) => Number.isFinite(n) && n >= 0) ||
+        (w === 0 && h === 0) ||
         x + w > 1000 ||
         y + h > 1000)
     )
